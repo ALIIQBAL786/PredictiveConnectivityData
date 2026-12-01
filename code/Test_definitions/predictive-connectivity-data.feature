@@ -20,6 +20,10 @@ Feature: CAMARA Predictive Connectivity Data API, vwip
   # * An API consumer with a JWK Set pre-configured for `PRIVATE_KEY_JWT` authentication
   # * An API consumer with no JWK Set configured for `PRIVATE_KEY_JWT` authentication
   # * An Area outside the supported region
+  # * A route whose waypoints place a single route segment's underlying grid
+  #   cells partially within and partially outside the supported region (used
+  #   to test that a segment with mixed per-cell results reports ND for that
+  #   layer, not the better of the two)
   #
   # References to OAS spec schemas refer to schemas specified in predictive-connectivity-data.yaml
 
@@ -371,6 +375,22 @@ Feature: CAMARA Predictive Connectivity Data API, vwip
     And the response body complies with the OAS schema at "/components/schemas/ConnectivityDataResponse"
     And the response property "$.status" value is "AREA_NOT_SUPPORTED"
     And the response property "$.timedConnectivityData" is an empty array
+
+  @predictive_connectivity_data_21_route_segment_mixed_cell_results_scenario
+  Scenario: Validate that a route segment crossing cells with mixed connectivity results reports ND
+    Given the request body property "$.area.areaType" is set to "ROUTE"
+    And the request body property "$.area.waypoints" is set to a route whose single segment's underlying grid cells are partially within and partially outside the supported regions
+    And the request body property "$.precision" is not included
+    And the request body properties "$.startTime" and "$.endTime" are valid future date-times, with "$.endTime" later than "$.startTime"
+    And the request body property "$.serviceLevel" is set to a valid communication service level
+    When the request "retrieveConnectivity" is sent
+    Then the response status code is 200
+    And the response header "Content-Type" is "application/json"
+    And the response header "x-correlator" has same value as the request header "x-correlator"
+    And the response body complies with the OAS schema at "/components/schemas/ConnectivityDataResponse"
+    And the response property "$.status" value is "PART_OF_AREA_NOT_SUPPORTED"
+    And there is exactly one item in response property "$.timedConnectivityData[*].segmentConnectivityData[*]"
+    And that item has the array property "$.timedConnectivityData[*].segmentConnectivityData[*].layerConnectivities[*]" containing only "ND" values
 
   # Error scenarios
 
