@@ -654,6 +654,7 @@ components:
   examples:
     SubscriptionRequestExample:
       summary: Subscribe to connectivity changes for two segments of a route
+      description: Example request body for creating a subscription scoped to a route, narrowed to two of its segments via `segmentIds`.
       value:
         protocol: HTTP
         sink: "https://application-server.com/notifications"
