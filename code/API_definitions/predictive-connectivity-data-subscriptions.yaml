@@ -16,7 +16,11 @@ info:
 
     # Filtering and anti-spam
 
-    `subscriptionDetail.route` is mandatory and scopes the subscription to a specific route, evaluated against the declared `serviceLevel`. `segmentIds` optionally restricts notifications to a subset of the route's segments; for long routes this is the primary anti-spam mechanism, since without it a subscriber would receive events for every segment. `area` optionally adds a circular geofence as a further refinement, but how it combines with `segmentIds` is not yet defined, so the two MUST NOT be set together; a request setting both is rejected with `400 INVALID_ARGUMENT`.
+    `subscriptionDetail.route` is mandatory and scopes the subscription to a specific route, evaluated against the declared `serviceLevel`. `segmentIds` optionally restricts notifications to a subset of the route's segments; for long routes this is the primary anti-spam mechanism, since without it a subscriber would receive events for every segment. `area` optionally adds a circular geofence as a further refinement, but how it combines with `segmentIds` is not yet defined, so the two MUST NOT be set together; a request setting both is rejected with `400 INVALID_ARGUMENT`. A `segmentIds` value that does not match a segment the route produces (using the same `seg-{startWaypointIndex}-{endWaypointIndex}` derivation as the base retrieve operation) is also rejected with `400 INVALID_ARGUMENT`.
+
+    This subscription has no bounded forecast time window of its own: it watches every currently available and subsequently produced forecast interval for the subscribed route and segments, for as long as it remains active. How long that is is controlled only by the standard `subscriptionExpireTime` and `subscriptionMaxEvents` properties of `config` (inherited from `ConfigBase`), not by anything in `subscriptionDetail`.
+
+    A single forecast refresh can change the connectivity level of several subscribed segments and layers at once; each such change is delivered as its own notification event rather than grouped into one. `segmentIds` remains the primary way to bound this volume for a long route.
 
     <!-- CAMARA:MANDATORY:authorization-and-authentication:BEGIN -->
 
@@ -281,7 +285,8 @@ components:
     # codes from that family are reused here; do not add MISSING_IDENTIFIER /
     # UNSUPPORTED_IDENTIFIER / UNNECESSARY_IDENTIFIER, this API has no identifier.
     CreateSubscriptionUnprocessableContent422:
-      description: Unprocessable Content
+      description: |-
+        Unprocessable Content. Includes `PREDICTIVE_CONNECTIVITY_DATA.UNSUPPORTED_SERVICE_LEVEL` when `subscriptionDetail.serviceLevel` is not supported by the API provider, the same code and condition as on the base retrieve operation.
       headers:
         x-correlator:
           $ref: "../common/CAMARA_common.yaml#/components/headers/x-correlator"
@@ -301,6 +306,7 @@ components:
                       - MULTIEVENT_SUBSCRIPTION_NOT_SUPPORTED
                       - MULTIEVENT_COMBINATION_TEMPORARILY_NOT_SUPPORTED
                       - PRIVATE_KEY_JWT_NOT_CONFIGURED
+                      - PREDICTIVE_CONNECTIVITY_DATA.UNSUPPORTED_SERVICE_LEVEL
           examples:
             GENERIC_422_SERVICE_NOT_APPLICABLE:
               $ref: "../common/CAMARA_common.yaml#/components/examples/GENERIC_422_SERVICE_NOT_APPLICABLE"
@@ -308,6 +314,11 @@ components:
               $ref: "../common/CAMARA_event_common.yaml#/components/examples/GENERIC_422_MULTIEVENT_SUBSCRIPTION_NOT_SUPPORTED"
             GENERIC_422_MULTIEVENT_COMBINATION_TEMPORARILY_NOT_SUPPORTED:
               $ref: "../common/CAMARA_event_common.yaml#/components/examples/GENERIC_422_MULTIEVENT_COMBINATION_TEMPORARILY_NOT_SUPPORTED"
+            PREDICTIVE_CONNECTIVITY_DATA_422_UNSUPPORTED_SERVICE_LEVEL:
+              value:
+                status: 422
+                code: PREDICTIVE_CONNECTIVITY_DATA.UNSUPPORTED_SERVICE_LEVEL
+                message: The service level provided is not supported
             GENERIC_422_PRIVATE_KEY_JWT_NOT_CONFIGURED:
               $ref: "../common/CAMARA_event_common.yaml#/components/examples/GENERIC_422_PRIVATE_KEY_JWT_NOT_CONFIGURED"
 
@@ -440,7 +451,8 @@ components:
               $ref: "#/components/schemas/SubscriptionDetail"
             initialEvent:
               type: boolean
-              description: If `true`, an initial event is sent reflecting the current prediction as soon as the subscription is created.
+              description: |-
+                If `true`, as soon as the subscription becomes active, one `connectivity-improved` event per layer is sent for every segment in scope (all segments of `subscriptionDetail.route`, or only those listed in `subscriptionDetail.segmentIds` when set), reporting that segment's current predicted connectivity level for the nearest available forecast interval. `connectivity-improved` is used by convention, since there is no prior prediction to compare against.
 
     SubscriptionDetail:
       description: |
@@ -479,11 +491,12 @@ components:
           description: Same meaning as `height` on the base retrieve request.
         segmentIds:
           type: array
-          description: Optional subset of segment identifiers to receive events for.
-          maxItems: 50
+          description: Optional subset of segment identifiers to receive events for. Each value must match a segment the route in `route` actually produces; a non-matching value is rejected with `400 INVALID_ARGUMENT`.
+          maxItems: 49
           items:
             type: string
             maxLength: 16
+            pattern: ^seg-\d+-\d+$
             description: Identifier of a route segment, in the same `seg-{startWaypointIndex}-{endWaypointIndex}` form returned by the base retrieve operation.
         area:
           $ref: "../common/CAMARA_common.yaml#/components/schemas/Circle"
