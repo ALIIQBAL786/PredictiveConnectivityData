@@ -52,10 +52,10 @@ info:
     **Area Types**
     - **POLYGON**: Area defined by a list of latitude/longitude points forming a simple polygon. The polygon is subdivided into a grid of cells. The set of cells corresponds to the geohashes, at the requested precision, that cover the polygon.
     - **GEOHASHLIST**: Area defined as a list of geohash strings. Geohashes may be individual, non-contiguous geographical areas each with their own (possibly different) precision.
-    - **ROUTE**: Area defined as an ordered list of 2 to 50 waypoints describing a planned ground route, rather than a polygon or geohash area. Waypoints are 2D (latitude/longitude only); this version does not support altitude-aware routes such as drone flight corridors, which are tracked as a follow-up in #102. Used for trajectory-aware use cases such as route planning for an emergency vehicle or a fleet. The `precision` property MUST NOT be included when `areaType` is `ROUTE`.
+    - **ROUTE**: Area defined as an ordered list of 2 to 50 waypoints describing a planned ground route, rather than a polygon or geohash area. Waypoints are 2D (latitude/longitude only); this version does not support altitude-aware routes such as drone flight corridors, which are tracked as a follow-up in #102. Used for trajectory-aware use cases such as route planning for an emergency vehicle or a fleet. The `precision` property MUST NOT be included when `areaType` is `ROUTE`. Since each segment is a straight line between two consecutive waypoints, a curved road is only approximated; API consumers planning along curved roads SHOULD sample waypoints densely enough that each segment stays close to the actual path.
 
     **Route Segment**
-    When `area.areaType` is `ROUTE`, the result is broken down per segment instead of per grid cell. A segment is the portion of the route between two consecutive waypoints. The forecast for a segment corresponds to the straight line between its two waypoints, with no corridor width. Where that line crosses more than one grid cell, the segment's reported connectivity level is the worst among the cells it crosses, per layer, using the order `GC` > `MC` > `NC` > `ND` (best to worst); this conservative choice means a segment is never reported as better than its least-connected or least-known stretch. In particular, if any crossed cell is `ND` (no data), the segment reports `ND` for that layer even if other crossed cells have a known, better connectivity level; `ND` is only avoided if every crossed cell has data. Segments are identified by a `segmentId` that is deterministically derived from the route (format `seg-{startWaypointIndex}-{endWaypointIndex}`), so the same route produces the same segment identifiers across repeated requests. This stability is what lets a subscription (see the companion Predictive Connectivity Data Subscriptions API) filter notifications down to specific segments.
+    When `area.areaType` is `ROUTE`, the result is broken down per segment instead of per grid cell. A segment is the portion of the route between two consecutive waypoints. The forecast for a segment corresponds to the straight line between its two waypoints, with no corridor width. Where that line crosses more than one grid cell, the segment's reported connectivity level is the worst among the cells it crosses, per layer, using the order `GC` > `MC` > `NC` > `ND` (best to worst); this conservative choice means a segment is never reported as better than its least-connected or least-known stretch. In particular, if any crossed cell is `ND` (no data), the segment reports `ND` for that layer even if other crossed cells have a known, better connectivity level; `ND` is only avoided if every crossed cell has data. Because the number and identity of cells a segment crosses depends on the API provider's internal grid resolution, which this specification does not define, two providers (or the same provider at a different resolution) MAY report different connectivity levels for the same route segment. Segments are identified by a `segmentId` that is deterministically derived from the route (format `seg-{startWaypointIndex}-{endWaypointIndex}`), so the same route produces the same segment identifiers across repeated requests. This stability is what lets a subscription (see the companion Predictive Connectivity Data Subscriptions API) filter notifications down to specific segments.
 
     **Grid Cell**
     A subdivision of the requested area.
@@ -117,7 +117,7 @@ info:
     For routes:
     - Each route segment is reported independently; a segment outside the mobile network coverage area is returned with `layerConnectivities` containing all items set to `ND`, the same convention used for an out-of-coverage geohash.
     - If every segment of the route is outside coverage, the response status is `AREA_NOT_SUPPORTED`.
-    - `height` applies to a route the same way it applies to an area: if specified, the response includes only the connectivity data for the layer containing that height. Since this version scopes routes to ground level, `height` is expected to stay close to the ground, but the property itself is unchanged and remains available as a refinement.
+    - `height` applies to a route the same way it applies to an area: if specified, the response includes only the connectivity data for the layer containing that height. Since this version scopes routes to ground level, `height` is expected to stay close to the ground, but the property itself is unchanged and remains available as a refinement. If `height` is omitted on a `ROUTE` request, the response includes every configured layer per segment, most of which describe altitudes well above a ground vehicle; API consumers SHOULD set `height` to a value close to ground level to avoid retrieving layers irrelevant to a ground route.
 
     The API normally behaves synchronously. However, large requests may trigger asynchronous processing. API Consumers may request asynchronous behavior by providing a `sink` callback URL. If asynchronous processing is not supported, the API returns `422 PREDICTIVE_CONNECTIVITY_DATA.UNSUPPORTED_ASYNC_RESPONSE`.
 
@@ -572,10 +572,16 @@ components:
         - AREA_NOT_SUPPORTED
         - OPERATION_NOT_COMPLETED
     TimedConnectivityData:
-      description: Represents a time interval with connectivity data for the cells or route segments in the area. Time interval length is determined by the implementation. The request startTime or the request endTime have to be fully covered by the intervals. For example, if the intervals are 1-hour long and the input date range were [2024-01-03T11:25:00Z to 2024-01-03T12:45:00Z] it would contain 2 intervals (Interval from 2024-01-03T11:00:00Z to 2024-01-03T12:00:00Z and interval from 2024-01-03T12:00:00Z to 2024-01-03T13:00:00Z). Carries `cellConnectivityData` when the request's `area.areaType` is `POLYGON` or `GEOHASHLIST`, or `segmentConnectivityData` when it is `ROUTE`; the two are mutually exclusive.
+      description: Represents a time interval with connectivity data for the cells or route segments in the area. Time interval length is determined by the implementation. The request startTime or the request endTime have to be fully covered by the intervals. For example, if the intervals are 1-hour long and the input date range were [2024-01-03T11:25:00Z to 2024-01-03T12:45:00Z] it would contain 2 intervals (Interval from 2024-01-03T11:00:00Z to 2024-01-03T12:00:00Z and interval from 2024-01-03T12:00:00Z to 2024-01-03T13:00:00Z). Carries `cellConnectivityData` when `areaType` is `POLYGON` or `GEOHASHLIST`, or `segmentConnectivityData` when it is `ROUTE`; the two are mutually exclusive.
       oneOf:
         - $ref: '#/components/schemas/TimedCellConnectivityData'
         - $ref: '#/components/schemas/TimedSegmentConnectivityData'
+      discriminator:
+        propertyName: areaType
+        mapping:
+          POLYGON: '#/components/schemas/TimedCellConnectivityData'
+          GEOHASHLIST: '#/components/schemas/TimedCellConnectivityData'
+          ROUTE: '#/components/schemas/TimedSegmentConnectivityData'
     TimedConnectivityDataBase:
       type: object
       description: Time-interval fields common to both cell-based and segment-based connectivity data.
@@ -590,9 +596,14 @@ components:
           allOf:
             - $ref: '#/components/schemas/DateTime'
           example: '2023-07-03T11:00:00Z'
+        areaType:
+          description: Echoes the request's `area.areaType`, and discriminates whether this time slot carries `cellConnectivityData` or `segmentConnectivityData`.
+          allOf:
+            - $ref: '#/components/schemas/GeoAreaType'
       required:
         - startTime
         - endTime
+        - areaType
     TimedCellConnectivityData:
       description: Time interval with connectivity data per grid cell, for a `POLYGON` or `GEOHASHLIST` request.
       allOf:
@@ -653,7 +664,7 @@ components:
           type: integer
           format: int32
           minimum: 0
-          maximum: 49
+          maximum: 48
           description: Index into the request's `area.waypoints` where this segment starts.
           example: 0
         endWaypointIndex:
@@ -1128,6 +1139,7 @@ components:
         timedConnectivityData:
           - startTime: '2024-01-03T11:00:00Z'
             endTime: '2024-01-03T12:00:00Z'
+            areaType: POLYGON
             cellConnectivityData:
               - geohash: ezdmemd
                 layerConnectivities:
@@ -1151,6 +1163,7 @@ components:
                   - NC
           - startTime: '2024-01-03T12:00:00Z'
             endTime: '2024-01-03T13:00:00Z'
+            areaType: POLYGON
             cellConnectivityData:
               - geohash: ezdmemd
                 layerConnectivities:
@@ -1180,6 +1193,7 @@ components:
         timedConnectivityData:
           - startTime: '2024-01-03T11:00:00Z'
             endTime: '2024-01-03T12:00:00Z'
+            areaType: POLYGON
             cellConnectivityData:
               - geohash: ezdmemd
                 layerConnectivities:
@@ -1203,6 +1217,7 @@ components:
                   - NC
           - startTime: '2024-01-03T12:00:00Z'
             endTime: '2024-01-03T13:00:00Z'
+            areaType: POLYGON
             cellConnectivityData:
               - geohash: ezdmemd
                 layerConnectivities:
@@ -1238,6 +1253,7 @@ components:
         timedConnectivityData:
           - startTime: '2024-01-03T11:00:00Z'
             endTime: '2024-01-03T12:00:00Z'
+            areaType: POLYGON
             cellConnectivityData:
               - geohash: ezdmemd
                 layerConnectivities:
@@ -1261,6 +1277,7 @@ components:
                   - NC
           - startTime: '2024-01-03T12:00:00Z'
             endTime: '2024-01-03T13:00:00Z'
+            areaType: POLYGON
             cellConnectivityData:
               - geohash: ezdmemd
                 layerConnectivities:
@@ -1299,6 +1316,7 @@ components:
         timedConnectivityData:
           - startTime: '2024-01-03T11:00:00Z'
             endTime: '2024-01-03T12:00:00Z'
+            areaType: POLYGON
             cellConnectivityData:
               - geohash: ezdmemd
                 layerConnectivities:
@@ -1346,6 +1364,7 @@ components:
         timedConnectivityData:
           - startTime: '2024-01-03T11:00:00Z'
             endTime: '2024-01-03T12:00:00Z'
+            areaType: POLYGON
             cellConnectivityData:
               - geohash: ezdmemd
                 layerConnectivities:
@@ -1362,6 +1381,7 @@ components:
         timedConnectivityData:
           - startTime: '2024-01-03T11:00:00Z'
             endTime: '2024-01-03T12:00:00Z'
+            areaType: ROUTE
             segmentConnectivityData:
               - segmentId: seg-0-1
                 startWaypointIndex: 0
