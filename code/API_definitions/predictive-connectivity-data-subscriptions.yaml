@@ -13,6 +13,7 @@ info:
     * `connectivity-degraded` - the predicted connectivity for a subscribed segment and layer has moved to a worse category (for example `GC` to `MC`, or any category to `ND`).
     * `connectivity-improved` - the predicted connectivity for a subscribed segment and layer has moved to a better category.
     * `prediction-expired` - the time interval the last known prediction covered has passed without a superseding prediction.
+    * `prediction-snapshot` - the current predicted connectivity for a subscribed segment and layer, delivered once as `initialEvent` when the subscription becomes active. This is not a change notification: it carries no comparison to a prior value, unlike `connectivity-degraded`/`connectivity-improved`.
 
     # Filtering and anti-spam
 
@@ -83,6 +84,7 @@ paths:
             - predictive-connectivity-data-subscriptions:org.camaraproject.predictive-connectivity-data-subscriptions.v0.connectivity-degraded:create
             - predictive-connectivity-data-subscriptions:org.camaraproject.predictive-connectivity-data-subscriptions.v0.connectivity-improved:create
             - predictive-connectivity-data-subscriptions:org.camaraproject.predictive-connectivity-data-subscriptions.v0.prediction-expired:create
+            - predictive-connectivity-data-subscriptions:org.camaraproject.predictive-connectivity-data-subscriptions.v0.prediction-snapshot:create
       requestBody:
         content:
           application/json:
@@ -91,6 +93,8 @@ paths:
             examples:
               SubscriptionRequestExample:
                 $ref: "#/components/examples/SubscriptionRequestExample"
+              SubscriptionRequestWithInitialEventExample:
+                $ref: "#/components/examples/SubscriptionRequestWithInitialEventExample"
         required: true
       callbacks:
         notifications:
@@ -343,10 +347,12 @@ components:
         types:
           description: |
             Event types eligible to be delivered by this subscription. A subscriber
-            may request one or more of the three event types in a single subscription.
+            may request one or more of the four event types in a single subscription.
+            `prediction-snapshot` must be included here for `config.initialEvent` to
+            have any effect.
           type: array
           minItems: 1
-          maxItems: 3
+          maxItems: 4
           items:
             $ref: "#/components/schemas/ApiEventType"
         config:
@@ -378,7 +384,7 @@ components:
           description: Event types eligible to be delivered by this subscription.
           type: array
           minItems: 1
-          maxItems: 3
+          maxItems: 4
           items:
             $ref: "#/components/schemas/ApiEventType"
         config:
@@ -452,7 +458,7 @@ components:
             initialEvent:
               type: boolean
               description: |-
-                If `true`, as soon as the subscription becomes active, one `connectivity-improved` event per layer is sent for every segment in scope (all segments of `subscriptionDetail.route`, or only those listed in `subscriptionDetail.segmentIds` when set), reporting that segment's current predicted connectivity level for the nearest available forecast interval. `connectivity-improved` is used by convention, since there is no prior prediction to compare against.
+                If `true`, as soon as the subscription becomes active, one `prediction-snapshot` event per layer is sent for every segment in scope (all segments of `subscriptionDetail.route`, or only those listed in `subscriptionDetail.segmentIds` when set), reporting that segment's current predicted connectivity level for the nearest available forecast interval. `prediction-snapshot` is a distinct event type from `connectivity-degraded`/`connectivity-improved`, since this is not a change notification. This property has no effect unless `prediction-snapshot` is also included in the subscription's `types`; if `true` while `prediction-snapshot` is not in `types`, no initial event is sent.
 
     SubscriptionDetail:
       description: |
@@ -511,6 +517,7 @@ components:
         - org.camaraproject.predictive-connectivity-data-subscriptions.v0.connectivity-degraded
         - org.camaraproject.predictive-connectivity-data-subscriptions.v0.connectivity-improved
         - org.camaraproject.predictive-connectivity-data-subscriptions.v0.prediction-expired
+        - org.camaraproject.predictive-connectivity-data-subscriptions.v0.prediction-snapshot
 
     SubscriptionLifecycleEvent:
       description: |
@@ -556,6 +563,7 @@ components:
           org.camaraproject.predictive-connectivity-data-subscriptions.v0.connectivity-degraded: "#/components/schemas/EventConnectivityDegraded"
           org.camaraproject.predictive-connectivity-data-subscriptions.v0.connectivity-improved: "#/components/schemas/EventConnectivityImproved"
           org.camaraproject.predictive-connectivity-data-subscriptions.v0.prediction-expired: "#/components/schemas/EventPredictionExpired"
+          org.camaraproject.predictive-connectivity-data-subscriptions.v0.prediction-snapshot: "#/components/schemas/EventPredictionSnapshot"
 
     NotificationEvent:
       description: Union of all valid notification event groups at the callback endpoint.
@@ -590,6 +598,15 @@ components:
             data:
               $ref: "#/components/schemas/PredictionExpiredEventData"
 
+    EventPredictionSnapshot:
+      description: The current predicted connectivity for a subscribed segment and layer, delivered once as `initialEvent`. Not a change notification.
+      allOf:
+        - $ref: "#/components/schemas/ApiNotificationEvent"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ConnectivityChangeEventData"
+
     ConnectivityChangeEventDataBase:
       description: Fields common to the detail payload of every Predictive Connectivity Data Subscriptions event type.
       type: object
@@ -605,7 +622,7 @@ components:
           description: The route segment the event relates to, in the same `seg-{startWaypointIndex}-{endWaypointIndex}` form returned by the base retrieve operation.
 
     ConnectivityChangeEventData:
-      description: Detail payload for `connectivity-degraded` and `connectivity-improved` events.
+      description: Detail payload for `connectivity-degraded`, `connectivity-improved`, and `prediction-snapshot` events.
       allOf:
         - $ref: "#/components/schemas/ConnectivityChangeEventDataBase"
         - type: object
@@ -723,3 +740,28 @@ components:
               - "seg-1-2"
           subscriptionExpireTime: "2024-01-04T11:00:00Z"
           initialEvent: false
+
+    SubscriptionRequestWithInitialEventExample:
+      summary: Subscribe to connectivity changes and request the current state immediately
+      description: Example request body that also requests `prediction-snapshot`, so the subscriber receives the segments' current predicted connectivity as soon as the subscription becomes active, instead of calling the base retrieve operation separately.
+      value:
+        protocol: HTTP
+        sink: "https://application-server.com/notifications"
+        types:
+          - org.camaraproject.predictive-connectivity-data-subscriptions.v0.connectivity-degraded
+          - org.camaraproject.predictive-connectivity-data-subscriptions.v0.connectivity-improved
+          - org.camaraproject.predictive-connectivity-data-subscriptions.v0.prediction-snapshot
+        config:
+          subscriptionDetail:
+            route:
+              - latitude: 50.735851
+                longitude: 7.10066
+              - latitude: 50.74
+                longitude: 7.11
+              - latitude: 50.73
+                longitude: 7.12
+            serviceLevel: C2
+            segmentIds:
+              - "seg-0-1"
+              - "seg-1-2"
+          initialEvent: true

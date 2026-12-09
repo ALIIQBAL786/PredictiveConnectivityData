@@ -47,6 +47,18 @@ Feature: CAMARA Predictive Connectivity Data Subscriptions API, vwip
     And the response header "Content-Type" is "application/json"
     And the response body complies with the OAS schema at "#/components/schemas/Subscription"
 
+  @predictive_connectivity_data_subscriptions_07_create_with_initial_event_success_scenario
+  Scenario: Validate success response for a subscription creation request requesting an initial prediction snapshot
+    Given the request body is set by default to a request body compliant with the schema at "#/components/schemas/SubscriptionRequest"
+    And the request body property "$.config.subscriptionDetail.route" is set to a valid route within the supported regions
+    And the request body property "$.config.subscriptionDetail.serviceLevel" is set to a valid communication service level
+    And the request body property "$.types" is set to a list including the "prediction-snapshot" event type
+    And the request body property "$.config.initialEvent" is set to true
+    When the request "createPredictiveConnectivityDataSubscription" is sent
+    Then the response status code is 201
+    And the response header "Content-Type" is "application/json"
+    And the response body complies with the OAS schema at "#/components/schemas/Subscription"
+
   @predictive_connectivity_data_subscriptions_03_create_async_success_scenario
   Scenario: Validate success response for a subscription creation request handled asynchronously
     Given the request body is set by default to a request body compliant with the schema at "#/components/schemas/SubscriptionRequest"
