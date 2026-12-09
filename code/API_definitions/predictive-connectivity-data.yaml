@@ -131,7 +131,7 @@ info:
     # Resources and Operations Overview
 
     The API exposes a single POST endpoint (`/retrieve`) for retrieving predictive connectivity data for a specified area, service level, network type, and time interval.
-    The API call result is an array of time slots (`timedConnectivityData`), with each time slot containing either an array of cells (`cellConnectivityData`, for `POLYGON` and `GEOHASHLIST` areas) or an array of route segments (`segmentConnectivityData`, for `ROUTE` areas), and each cell or segment containing the connectivity levels per vertical layer (see **Connectivity Level** in the definitions above). A response contains one or the other, never both, depending on the requested `area.areaType`; `timedConnectivityData` is a discriminated `oneOf` of `TimedCellConnectivityData` and `TimedSegmentConnectivityData`, so `cellConnectivityData` stays strictly required for `POLYGON`/`GEOHASHLIST` and `segmentConnectivityData` is strictly required for `ROUTE`.
+    The API call result is an array of time slots (`timedConnectivityData`), with each time slot containing either an array of cells (`cellConnectivityData`, for `POLYGON` and `GEOHASHLIST` areas) or an array of route segments (`segmentConnectivityData`, for `ROUTE` areas), and each cell or segment containing the connectivity levels per vertical layer (see **Connectivity Level** in the definitions above). A response contains one or the other, never both, depending on the requested `area.areaType`; `timedConnectivityData` is a `oneOf` of `TimedCellConnectivityData` and `TimedSegmentConnectivityData`, with no formal `discriminator` property (adding one would require a new mandatory field on every time slot, breaking existing `POLYGON`/`GEOHASHLIST` implementations), so `cellConnectivityData` stays strictly required for `POLYGON`/`GEOHASHLIST` and `segmentConnectivityData` is strictly required for `ROUTE`, letting a client distinguish the two branches by which property is present.
 
     When an asynchronous response is requested (using `sink`, see Callback URL and Token in the Relevant Terms and Definitions section above), the 202 response of the API will include an `operationId` property. This `operationId` property will also be sent in the callback payload, correlating the asynchronous response with its corresponding request. If provided, `sinkCredential.credentialType` MUST be set to `ACCESSTOKEN` or `PRIVATE_KEY_JWT`.
 
@@ -572,16 +572,10 @@ components:
         - AREA_NOT_SUPPORTED
         - OPERATION_NOT_COMPLETED
     TimedConnectivityData:
-      description: Represents a time interval with connectivity data for the cells or route segments in the area. Time interval length is determined by the implementation. The request startTime or the request endTime have to be fully covered by the intervals. For example, if the intervals are 1-hour long and the input date range were [2024-01-03T11:25:00Z to 2024-01-03T12:45:00Z] it would contain 2 intervals (Interval from 2024-01-03T11:00:00Z to 2024-01-03T12:00:00Z and interval from 2024-01-03T12:00:00Z to 2024-01-03T13:00:00Z). Carries `cellConnectivityData` when `areaType` is `POLYGON` or `GEOHASHLIST`, or `segmentConnectivityData` when it is `ROUTE`; the two are mutually exclusive.
+      description: Represents a time interval with connectivity data for the cells or route segments in the area. Time interval length is determined by the implementation. The request startTime or the request endTime have to be fully covered by the intervals. For example, if the intervals are 1-hour long and the input date range were [2024-01-03T11:25:00Z to 2024-01-03T12:45:00Z] it would contain 2 intervals (Interval from 2024-01-03T11:00:00Z to 2024-01-03T12:00:00Z and interval from 2024-01-03T12:00:00Z to 2024-01-03T13:00:00Z). Carries `cellConnectivityData` when the request's `area.areaType` is `POLYGON` or `GEOHASHLIST`, or `segmentConnectivityData` when it is `ROUTE`; the two are mutually exclusive, each strictly required on its own branch, so a client distinguishes the branches by which property is present without needing a discriminator. No `discriminator` is declared here, deliberately, since doing so would require adding a new mandatory property to every time slot, which would be a breaking change for existing `POLYGON`/`GEOHASHLIST` implementations of the already-released API.
       oneOf:
         - $ref: '#/components/schemas/TimedCellConnectivityData'
         - $ref: '#/components/schemas/TimedSegmentConnectivityData'
-      discriminator:
-        propertyName: areaType
-        mapping:
-          POLYGON: '#/components/schemas/TimedCellConnectivityData'
-          GEOHASHLIST: '#/components/schemas/TimedCellConnectivityData'
-          ROUTE: '#/components/schemas/TimedSegmentConnectivityData'
     TimedConnectivityDataBase:
       type: object
       description: Time-interval fields common to both cell-based and segment-based connectivity data.
@@ -596,14 +590,9 @@ components:
           allOf:
             - $ref: '#/components/schemas/DateTime'
           example: '2023-07-03T11:00:00Z'
-        areaType:
-          description: Echoes the request's `area.areaType`, and discriminates whether this time slot carries `cellConnectivityData` or `segmentConnectivityData`.
-          allOf:
-            - $ref: '#/components/schemas/GeoAreaType'
       required:
         - startTime
         - endTime
-        - areaType
     TimedCellConnectivityData:
       description: Time interval with connectivity data per grid cell, for a `POLYGON` or `GEOHASHLIST` request.
       allOf:
@@ -1139,7 +1128,6 @@ components:
         timedConnectivityData:
           - startTime: '2024-01-03T11:00:00Z'
             endTime: '2024-01-03T12:00:00Z'
-            areaType: POLYGON
             cellConnectivityData:
               - geohash: ezdmemd
                 layerConnectivities:
@@ -1163,7 +1151,6 @@ components:
                   - NC
           - startTime: '2024-01-03T12:00:00Z'
             endTime: '2024-01-03T13:00:00Z'
-            areaType: POLYGON
             cellConnectivityData:
               - geohash: ezdmemd
                 layerConnectivities:
@@ -1193,7 +1180,6 @@ components:
         timedConnectivityData:
           - startTime: '2024-01-03T11:00:00Z'
             endTime: '2024-01-03T12:00:00Z'
-            areaType: POLYGON
             cellConnectivityData:
               - geohash: ezdmemd
                 layerConnectivities:
@@ -1217,7 +1203,6 @@ components:
                   - NC
           - startTime: '2024-01-03T12:00:00Z'
             endTime: '2024-01-03T13:00:00Z'
-            areaType: POLYGON
             cellConnectivityData:
               - geohash: ezdmemd
                 layerConnectivities:
@@ -1253,7 +1238,6 @@ components:
         timedConnectivityData:
           - startTime: '2024-01-03T11:00:00Z'
             endTime: '2024-01-03T12:00:00Z'
-            areaType: POLYGON
             cellConnectivityData:
               - geohash: ezdmemd
                 layerConnectivities:
@@ -1277,7 +1261,6 @@ components:
                   - NC
           - startTime: '2024-01-03T12:00:00Z'
             endTime: '2024-01-03T13:00:00Z'
-            areaType: POLYGON
             cellConnectivityData:
               - geohash: ezdmemd
                 layerConnectivities:
@@ -1316,7 +1299,6 @@ components:
         timedConnectivityData:
           - startTime: '2024-01-03T11:00:00Z'
             endTime: '2024-01-03T12:00:00Z'
-            areaType: POLYGON
             cellConnectivityData:
               - geohash: ezdmemd
                 layerConnectivities:
@@ -1364,7 +1346,6 @@ components:
         timedConnectivityData:
           - startTime: '2024-01-03T11:00:00Z'
             endTime: '2024-01-03T12:00:00Z'
-            areaType: POLYGON
             cellConnectivityData:
               - geohash: ezdmemd
                 layerConnectivities:
@@ -1381,7 +1362,6 @@ components:
         timedConnectivityData:
           - startTime: '2024-01-03T11:00:00Z'
             endTime: '2024-01-03T12:00:00Z'
-            areaType: ROUTE
             segmentConnectivityData:
               - segmentId: seg-0-1
                 startWaypointIndex: 0
