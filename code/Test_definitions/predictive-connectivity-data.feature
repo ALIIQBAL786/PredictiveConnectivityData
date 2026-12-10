@@ -686,6 +686,18 @@ Feature: CAMARA Predictive Connectivity Data API, vwip
     And the response property "$.code" is "INVALID_ARGUMENT"
     And the response property "$.message" contains a user friendly text
 
+  @predictive_connectivity_data_400.26_identical_consecutive_waypoints
+  Scenario: Error 400 when a ROUTE area has two identical consecutive waypoints
+    Given the request body property "$.area.areaType" is set to "ROUTE"
+    And the request body property "$.area.waypoints" is set to a list of valid waypoints within the supported regions, with two consecutive waypoints identical
+    And the request body property "$.precision" is not included
+    When the request "retrieveConnectivity" is sent
+    Then the response status code is 400
+    And the response header "Content-Type" is "application/json"
+    And the response property "$.status" is 400
+    And the response property "$.code" is "INVALID_ARGUMENT"
+    And the response property "$.message" contains a user friendly text
+
   # Error 401 scenarios
 
   @predictive_connectivity_data_401.01_expired_access_token
