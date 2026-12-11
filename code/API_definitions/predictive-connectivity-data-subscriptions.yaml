@@ -682,7 +682,9 @@ components:
           $ref: "../common/CAMARA_event_common.yaml#/components/schemas/SubscriptionId"
         snapshots:
           type: array
+          description: One entry per segment and layer in the subscription's scope, each reporting that segment/layer's current predicted connectivity.
           minItems: 1
+          maxItems: 4900
           items:
             $ref: "#/components/schemas/PredictionSnapshotEntry"
 
@@ -699,6 +701,7 @@ components:
         segmentId:
           type: string
           maxLength: 16
+          pattern: ^seg-\d+-\d+$
           description: The route segment this entry relates to, in the same `seg-{startWaypointIndex}-{endWaypointIndex}` form returned by the base retrieve operation.
         layerIndex:
           type: integer
